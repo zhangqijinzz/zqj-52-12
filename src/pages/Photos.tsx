@@ -1,9 +1,13 @@
-import { useState, useRef } from 'react';
-import { Upload, X, Users, MapPin, Calendar, BookOpen, Trash2 } from 'lucide-react';
+import { useState, useRef, useEffect, useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Upload, X, Users, MapPin, Calendar, BookOpen, Trash2, AlertCircle } from 'lucide-react';
 import Layout from '@/components/Layout';
 import PhotoCard from '@/components/PhotoCard';
+import { RelatedTimelineEvents } from '@/components/RelatedContent';
 import { useStore } from '@/store/useStore';
 import type { Photo } from '@/types';
+import { findRelatedByYear, parseYear, yearsMatch } from '@/lib/yearMatcher';
+import { cn } from '@/lib/utils';
 
 interface PhotoFormData {
   title: string;
@@ -24,11 +28,62 @@ const initialForm: PhotoFormData = {
 };
 
 export default function Photos() {
-  const { photos, addPhoto, updatePhoto, deletePhoto } = useStore();
+  const { photos, addPhoto, updatePhoto, deletePhoto, timelineEvents } = useStore();
   const [showModal, setShowModal] = useState(false);
+  const [showDetailModal, setShowDetailModal] = useState(false);
   const [editingPhoto, setEditingPhoto] = useState<Photo | null>(null);
+  const [viewingPhoto, setViewingPhoto] = useState<Photo | null>(null);
   const [formData, setFormData] = useState<PhotoFormData>(initialForm);
+  const [highlightedPhotoId, setHighlightedPhotoId] = useState<string | null>(null);
+  const [highlightYearText, setHighlightYearText] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const highlightPhoto = params.get('highlightPhoto');
+    const highlightYear = params.get('highlightYear');
+
+    if (highlightPhoto) {
+      setHighlightedPhotoId(highlightPhoto);
+      const photo = photos.find((p) => p.id === highlightPhoto);
+      if (photo) {
+        setViewingPhoto(photo);
+        setShowDetailModal(true);
+      }
+    }
+
+    if (highlightYear) {
+      setHighlightYearText(decodeURIComponent(highlightYear));
+    }
+
+    if (highlightPhoto || highlightYear) {
+      navigate('/photos', { replace: true });
+    }
+  }, [location.search, photos, navigate]);
+
+  const relatedContent = useMemo(() => {
+    if (!viewingPhoto) return null;
+
+    const relatedEvents = findRelatedByYear(viewingPhoto.year, timelineEvents);
+    const yearParse = parseYear(viewingPhoto.year);
+
+    return {
+      events: relatedEvents,
+      yearParse,
+    };
+  }, [viewingPhoto, timelineEvents]);
+
+  const filteredPhotos = useMemo(() => {
+    if (!highlightYearText) return photos;
+
+    return photos.filter((photo) => {
+      const { matches } = yearsMatch(highlightYearText, photo.year);
+      return matches;
+    });
+  }, [photos, highlightYearText]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -59,6 +114,11 @@ export default function Photos() {
       dataUrl: photo.dataUrl,
     });
     setShowModal(true);
+  };
+
+  const openViewDetailModal = (photo: Photo) => {
+    setViewingPhoto(photo);
+    setShowDetailModal(true);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -103,6 +163,21 @@ export default function Photos() {
           <p className="text-brown-500">为老照片添加故事，让影像不再沉默</p>
         </div>
 
+        {highlightYearText && (
+          <div className="flex items-center justify-center gap-2 mb-6 p-3 bg-amber-50 border border-amber-200 rounded-xl max-w-md mx-auto">
+            <AlertCircle className="w-5 h-5 text-amber-500" />
+            <div className="flex-1 text-sm text-amber-700">
+              正在查看 <span className="font-semibold">{highlightYearText}</span> 相关的照片
+            </div>
+            <button
+              onClick={() => setHighlightYearText(null)}
+              className="px-3 py-1 text-xs bg-amber-100 text-amber-700 rounded-lg hover:bg-amber-200 transition-colors"
+            >
+              清除筛选
+            </button>
+          </div>
+        )}
+
         <div className="flex justify-center mb-10">
           <button
             onClick={openAddModal}
@@ -113,22 +188,34 @@ export default function Photos() {
           </button>
         </div>
 
-        {photos.length === 0 ? (
+        {filteredPhotos.length === 0 ? (
           <div className="text-center py-20">
             <div className="w-24 h-24 bg-brown-50 rounded-full flex items-center justify-center mx-auto mb-4">
               <BookOpen className="w-12 h-12 text-brown-300" />
             </div>
-            <p className="text-brown-400 mb-2">还没有上传照片</p>
-            <p className="text-brown-300 text-sm">点击上方按钮，上传第一张有故事的老照片</p>
+            <p className="text-brown-400 mb-2">
+              {highlightYearText ? '该年代暂无照片记录' : '还没有上传照片'}
+            </p>
+            <p className="text-brown-300 text-sm">
+              {highlightYearText ? '试试清除筛选条件' : '点击上方按钮，上传第一张有故事的老照片'}
+            </p>
           </div>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
-            {photos.map((photo) => (
-              <PhotoCard
+            {filteredPhotos.map((photo) => (
+              <div
                 key={photo.id}
-                photo={photo}
-                onClick={() => openEditModal(photo)}
-              />
+                className={cn(
+                  'transition-all duration-500',
+                  highlightedPhotoId === photo.id && 'ring-4 ring-amber-300 rounded-3xl p-2 bg-amber-50/50 -m-2'
+                )}
+                id={highlightedPhotoId === photo.id ? 'highlighted-photo' : undefined}
+              >
+                <PhotoCard
+                  photo={photo}
+                  onClick={() => openViewDetailModal(photo)}
+                />
+              </div>
             ))}
           </div>
         )}
@@ -280,6 +367,111 @@ export default function Photos() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDetailModal && viewingPhoto && relatedContent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
+          <div className="bg-paper rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl animate-slide-up">
+            <div className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <div className="flex items-center gap-3">
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-semibold font-serif',
+                      relatedContent.yearParse.isFuzzy
+                        ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                        : 'bg-brown-100 text-brown-700'
+                    )}
+                  >
+                    {relatedContent.yearParse.displayText}
+                  </span>
+                  {relatedContent.yearParse.isFuzzy && (
+                    <span className="text-xs text-amber-500">近似年份</span>
+                  )}
+                </div>
+                <button
+                  onClick={() => {
+                    setShowDetailModal(false);
+                    setHighlightedPhotoId(null);
+                  }}
+                  className="p-2 -mr-2 rounded-lg hover:bg-brown-100 text-brown-400 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {relatedContent.yearParse.isFuzzy && relatedContent.yearParse.warning && (
+                <div className="flex items-start gap-2 mb-6 p-4 bg-amber-50 border border-amber-200 rounded-xl">
+                  <AlertCircle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
+                  <p className="text-sm text-amber-700">{relatedContent.yearParse.warning}</p>
+                </div>
+              )}
+
+              <div className="mb-6">
+                <div className="relative rounded-2xl overflow-hidden bg-brown-50 mb-4">
+                  <img
+                    src={viewingPhoto.dataUrl}
+                    alt={viewingPhoto.title}
+                    className="w-full max-h-80 object-contain sepia-[0.15]"
+                  />
+                </div>
+                <h2 className="font-serif text-2xl font-bold text-brown-800 mb-3">
+                  {viewingPhoto.title || '未命名照片'}
+                </h2>
+                <div className="flex flex-wrap gap-4 mb-4 text-sm text-brown-400">
+                  {viewingPhoto.people && (
+                    <span className="flex items-center gap-1.5">
+                      <Users className="w-4 h-4" />
+                      {viewingPhoto.people}
+                    </span>
+                  )}
+                  {viewingPhoto.location && (
+                    <span className="flex items-center gap-1.5">
+                      <MapPin className="w-4 h-4" />
+                      {viewingPhoto.location}
+                    </span>
+                  )}
+                </div>
+                {viewingPhoto.story && (
+                  <p className="text-brown-600 leading-relaxed whitespace-pre-wrap">
+                    {viewingPhoto.story}
+                  </p>
+                )}
+              </div>
+
+              <div className="border-t border-brown-100 pt-6">
+                <h3 className="font-serif text-lg font-semibold text-brown-800 mb-4">
+                  同期关联内容
+                </h3>
+                <RelatedTimelineEvents
+                  events={relatedContent.events.items}
+                  matchInfo={relatedContent.events.matchInfo}
+                />
+              </div>
+
+              <div className="flex gap-3 pt-6 mt-6 border-t border-brown-100">
+                <button
+                  onClick={() => {
+                    setShowDetailModal(false);
+                    setHighlightedPhotoId(null);
+                  }}
+                  className="flex-1 px-4 py-3 rounded-xl border border-brown-200 text-brown-600 font-medium hover:bg-brown-50 transition-colors"
+                >
+                  关闭
+                </button>
+                <button
+                  onClick={() => {
+                    setShowDetailModal(false);
+                    openEditModal(viewingPhoto);
+                  }}
+                  className="flex-1 px-4 py-3 rounded-xl bg-brown-500 text-white font-medium hover:bg-brown-600 transition-colors"
+                >
+                  编辑此照片
+                </button>
+              </div>
             </div>
           </div>
         </div>

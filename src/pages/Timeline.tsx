@@ -1,9 +1,13 @@
-import { useState } from 'react';
-import { Plus, X, Clock, MapPin, Users } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Plus, X, Clock, MapPin, Users, AlertCircle } from 'lucide-react';
 import Layout from '@/components/Layout';
 import TimelineNode from '@/components/TimelineNode';
+import { RelatedAnswers, RelatedPhotos } from '@/components/RelatedContent';
 import { useStore } from '@/store/useStore';
 import type { TimelineEvent } from '@/types';
+import { findRelatedByYear, parseYear, yearsMatch, type YearMatchResult } from '@/lib/yearMatcher';
+import { cn } from '@/lib/utils';
 
 interface EventFormData {
   year: string;
@@ -22,11 +26,66 @@ const initialForm: EventFormData = {
 };
 
 export default function Timeline() {
-  const { timelineEvents, addTimelineEvent, updateTimelineEvent, deleteTimelineEvent } =
+  const { timelineEvents, addTimelineEvent, updateTimelineEvent, deleteTimelineEvent, answers, photos } =
     useStore();
   const [showModal, setShowModal] = useState(false);
+  const [showDetailModal, setShowDetailModal] = useState(false);
   const [editingEvent, setEditingEvent] = useState<TimelineEvent | null>(null);
+  const [viewingEvent, setViewingEvent] = useState<TimelineEvent | null>(null);
   const [formData, setFormData] = useState<EventFormData>(initialForm);
+  const [highlightedEventId, setHighlightedEventId] = useState<string | null>(null);
+  const [highlightYearText, setHighlightYearText] = useState<string | null>(null);
+
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const highlightEvent = params.get('highlightEvent');
+    const highlightYear = params.get('highlightYear');
+
+    if (highlightEvent) {
+      setHighlightedEventId(highlightEvent);
+      const event = timelineEvents.find((e) => e.id === highlightEvent);
+      if (event) {
+        setViewingEvent(event);
+        setShowDetailModal(true);
+      }
+      setTimeout(() => {
+        const element = document.getElementById('highlighted-event');
+        if (element) {
+          element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 100);
+    }
+
+    if (highlightYear) {
+      setHighlightYearText(decodeURIComponent(highlightYear));
+    }
+
+    if (highlightEvent || highlightYear) {
+      navigate('/timeline', { replace: true });
+    }
+  }, [location.search, timelineEvents, navigate]);
+
+  const relatedContent = useMemo(() => {
+    if (!viewingEvent) return null;
+
+    const relatedAnswers = findRelatedByYear(viewingEvent.year, answers);
+    const relatedPhotos = findRelatedByYear(viewingEvent.year, photos);
+    const yearParse = parseYear(viewingEvent.year);
+
+    return {
+      answers: relatedAnswers,
+      photos: relatedPhotos,
+      yearParse,
+    };
+  }, [viewingEvent, answers, photos]);
+
+  const openViewDetailModal = (event: TimelineEvent) => {
+    setViewingEvent(event);
+    setShowDetailModal(true);
+  };
 
   const openAddModal = () => {
     setEditingEvent(null);
@@ -74,7 +133,18 @@ export default function Timeline() {
     }
   };
 
-  const sortedEvents = [...timelineEvents].sort((a, b) => a.year.localeCompare(b.year));
+  const sortedEvents = useMemo(() => {
+    let events = [...timelineEvents].sort((a, b) => a.year.localeCompare(b.year));
+
+    if (highlightYearText) {
+      events = events.filter((e) => {
+        const { matches } = yearsMatch(highlightYearText, e.year);
+        return matches;
+      });
+    }
+
+    return events;
+  }, [timelineEvents, highlightYearText]);
 
   const decades = sortedEvents.reduce((acc, event) => {
     const decade = Math.floor(parseInt(event.year) / 10) * 10;
@@ -91,6 +161,21 @@ export default function Timeline() {
           </h1>
           <p className="text-brown-500">按年代整理记忆，串联人生重要时刻</p>
         </div>
+
+        {highlightYearText && (
+          <div className="flex items-center justify-center gap-2 mb-6 p-3 bg-amber-50 border border-amber-200 rounded-xl max-w-md mx-auto">
+            <AlertCircle className="w-5 h-5 text-amber-500" />
+            <div className="flex-1 text-sm text-amber-700">
+              正在查看 <span className="font-semibold">{highlightYearText}</span> 相关的事件
+            </div>
+            <button
+              onClick={() => setHighlightYearText(null)}
+              className="px-3 py-1 text-xs bg-amber-100 text-amber-700 rounded-lg hover:bg-amber-200 transition-colors"
+            >
+              清除筛选
+            </button>
+          </div>
+        )}
 
         <div className="flex justify-center mb-10">
           <button
@@ -125,6 +210,8 @@ export default function Timeline() {
                 index={index}
                 onEdit={openEditModal}
                 onDelete={handleDelete}
+                onViewDetails={openViewDetailModal}
+                isHighlighted={highlightedEventId === event.id}
               />
             ))}
           </div>
@@ -231,6 +318,108 @@ export default function Timeline() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {showDetailModal && viewingEvent && relatedContent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
+          <div className="bg-paper rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl animate-slide-up">
+            <div className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <div className="flex items-center gap-3">
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-semibold font-serif',
+                      relatedContent.yearParse.isFuzzy
+                        ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                        : 'bg-brown-100 text-brown-700'
+                    )}
+                  >
+                    {relatedContent.yearParse.displayText}
+                  </span>
+                  {relatedContent.yearParse.isFuzzy && (
+                    <span className="text-xs text-amber-500">近似年份</span>
+                  )}
+                </div>
+                <button
+                  onClick={() => {
+                    setShowDetailModal(false);
+                    setHighlightedEventId(null);
+                  }}
+                  className="p-2 -mr-2 rounded-lg hover:bg-brown-100 text-brown-400 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {relatedContent.yearParse.isFuzzy && relatedContent.yearParse.warning && (
+                <div className="flex items-start gap-2 mb-6 p-4 bg-amber-50 border border-amber-200 rounded-xl">
+                  <AlertCircle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
+                  <p className="text-sm text-amber-700">{relatedContent.yearParse.warning}</p>
+                </div>
+              )}
+
+              <div className="mb-6">
+                <h2 className="font-serif text-2xl font-bold text-brown-800 mb-3">
+                  {viewingEvent.title}
+                </h2>
+                <p className="text-brown-600 leading-relaxed whitespace-pre-wrap">
+                  {viewingEvent.description}
+                </p>
+                <div className="flex flex-wrap gap-4 mt-4 text-sm text-brown-400">
+                  {viewingEvent.people && (
+                    <span className="flex items-center gap-1.5">
+                      <Users className="w-4 h-4" />
+                      {viewingEvent.people}
+                    </span>
+                  )}
+                  {viewingEvent.location && (
+                    <span className="flex items-center gap-1.5">
+                      <MapPin className="w-4 h-4" />
+                      {viewingEvent.location}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="border-t border-brown-100 pt-6">
+                <h3 className="font-serif text-lg font-semibold text-brown-800 mb-4">
+                  同期关联内容
+                </h3>
+                <div className="space-y-4">
+                  <RelatedAnswers
+                    answers={relatedContent.answers.items}
+                    matchInfo={relatedContent.answers.matchInfo}
+                  />
+                  <RelatedPhotos
+                    photos={relatedContent.photos.items}
+                    matchInfo={relatedContent.photos.matchInfo}
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-6 mt-6 border-t border-brown-100">
+                <button
+                  onClick={() => {
+                    setShowDetailModal(false);
+                    setHighlightedEventId(null);
+                  }}
+                  className="flex-1 px-4 py-3 rounded-xl border border-brown-200 text-brown-600 font-medium hover:bg-brown-50 transition-colors"
+                >
+                  关闭
+                </button>
+                <button
+                  onClick={() => {
+                    setShowDetailModal(false);
+                    openEditModal(viewingEvent);
+                  }}
+                  className="flex-1 px-4 py-3 rounded-xl bg-brown-500 text-white font-medium hover:bg-brown-600 transition-colors"
+                >
+                  编辑此事件
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

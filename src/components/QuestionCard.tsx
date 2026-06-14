@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Heart, RotateCcw, Edit3, ChevronDown } from 'lucide-react';
+import { Heart, RotateCcw, Edit3, ChevronDown, Eye } from 'lucide-react';
 import type { Question, Answer } from '@/types';
 import { categoryLabels, categoryColors } from '@/types';
 import { cn } from '@/lib/utils';
+import { parseYear } from '@/lib/yearMatcher';
 
 interface QuestionCardProps {
   question: Question;
@@ -10,6 +11,7 @@ interface QuestionCardProps {
   onSaveAnswer: (content: string, favorite: boolean, year?: string) => void;
   onToggleFavorite?: () => void;
   onDeleteAnswer?: () => void;
+  onViewDetails?: () => void;
 }
 
 export default function QuestionCard({
@@ -17,11 +19,13 @@ export default function QuestionCard({
   existingAnswer,
   onSaveAnswer,
   onToggleFavorite,
+  onViewDetails,
 }: QuestionCardProps) {
   const [isFlipped, setIsFlipped] = useState(false);
   const [answerContent, setAnswerContent] = useState(existingAnswer?.content || '');
   const [year, setYear] = useState(existingAnswer?.year || '');
   const [isFavorite, setIsFavorite] = useState(existingAnswer?.favorite || false);
+  const yearParse = existingAnswer?.year ? parseYear(existingAnswer.year) : null;
 
   const handleFlip = () => {
     setIsFlipped(!isFlipped);
@@ -49,22 +53,49 @@ export default function QuestionCard({
               <span className={cn('px-3 py-1 rounded-full text-xs font-medium', categoryColor)}>
                 {categoryLabels[question.category]}
               </span>
-              {existingAnswer && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onToggleFavorite?.();
-                  }}
-                  className="p-1.5 rounded-lg hover:bg-brown-50 transition-colors"
-                >
-                  <Heart
+              <div className="flex items-center gap-1">
+                {existingAnswer?.year && yearParse && (
+                  <span
                     className={cn(
-                      'w-5 h-5',
-                      existingAnswer.favorite ? 'fill-rust-500 text-rust-500' : 'text-brown-300'
+                      'px-2 py-0.5 rounded-full text-xs font-medium',
+                      yearParse.isFuzzy
+                        ? 'bg-amber-50 text-amber-600 border border-amber-200'
+                        : 'bg-brown-100 text-brown-600'
                     )}
-                  />
-                </button>
-              )}
+                    title={yearParse.warning}
+                  >
+                    {yearParse.displayText}
+                  </span>
+                )}
+                {existingAnswer && onViewDetails && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onViewDetails();
+                    }}
+                    className="p-1.5 rounded-lg hover:bg-brown-50 text-brown-400 hover:text-brown-600 transition-colors"
+                    title="查看详情与关联内容"
+                  >
+                    <Eye className="w-4 h-4" />
+                  </button>
+                )}
+                {existingAnswer && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleFavorite?.();
+                    }}
+                    className="p-1.5 rounded-lg hover:bg-brown-50 transition-colors"
+                  >
+                    <Heart
+                      className={cn(
+                        'w-5 h-5',
+                        existingAnswer.favorite ? 'fill-rust-500 text-rust-500' : 'text-brown-300'
+                      )}
+                    />
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="flex-1 flex items-center">

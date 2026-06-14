@@ -1,19 +1,29 @@
-import { MapPin, Users, Pencil, Trash2 } from 'lucide-react';
+import { MapPin, Users, Pencil, Trash2, Eye } from 'lucide-react';
 import type { TimelineEvent } from '@/types';
 import { cn } from '@/lib/utils';
+import { parseYear } from '@/lib/yearMatcher';
 
 interface TimelineNodeProps {
   event: TimelineEvent;
   index: number;
   onEdit: (event: TimelineEvent) => void;
   onDelete: (id: string) => void;
+  onViewDetails: (event: TimelineEvent) => void;
+  isHighlighted?: boolean;
 }
 
-export default function TimelineNode({ event, index, onEdit, onDelete }: TimelineNodeProps) {
+export default function TimelineNode({ event, index, onEdit, onDelete, onViewDetails, isHighlighted }: TimelineNodeProps) {
   const isLeft = index % 2 === 0;
+  const yearParse = parseYear(event.year);
 
   return (
-    <div className="relative flex items-center mb-8">
+    <div
+      className={cn(
+        'relative flex items-center mb-8 transition-all duration-500',
+        isHighlighted && 'ring-4 ring-amber-300 rounded-3xl p-2 bg-amber-50/50 -mx-2'
+      )}
+      id={isHighlighted ? 'highlighted-event' : undefined}
+    >
       <div className="timeline-dot top-8" />
 
       <div
@@ -22,7 +32,7 @@ export default function TimelineNode({ event, index, onEdit, onDelete }: Timelin
           isLeft ? 'pr-8 text-right' : 'pl-8 ml-auto'
         )}
       >
-        <div className="bg-white rounded-2xl p-5 shadow-card border border-brown-100/50 hover:shadow-card-hover transition-shadow group">
+        <div className="bg-white rounded-2xl p-5 shadow-card border border-brown-100/50 hover:shadow-card-hover transition-all group">
           <div
             className={cn(
               'flex items-center gap-2 mb-2',
@@ -32,11 +42,18 @@ export default function TimelineNode({ event, index, onEdit, onDelete }: Timelin
             <span
               className={cn(
                 'inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-semibold font-serif',
-                'bg-brown-100 text-brown-700'
+                yearParse.isFuzzy
+                  ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                  : 'bg-brown-100 text-brown-700'
               )}
             >
-              {event.year}年
+              {yearParse.displayText}
             </span>
+            {yearParse.isFuzzy && (
+              <span className="text-xs text-amber-500" title={yearParse.warning}>
+                近似
+              </span>
+            )}
           </div>
 
           <h4 className="font-serif text-lg font-semibold text-brown-800 mb-2">
@@ -74,13 +91,29 @@ export default function TimelineNode({ event, index, onEdit, onDelete }: Timelin
             )}
           >
             <button
-              onClick={() => onEdit(event)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onViewDetails(event);
+              }}
+              className="p-1.5 rounded-lg hover:bg-brown-50 text-brown-400 hover:text-brown-600 transition-colors"
+              title="查看详情与关联内容"
+            >
+              <Eye className="w-4 h-4" />
+            </button>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onEdit(event);
+              }}
               className="p-1.5 rounded-lg hover:bg-brown-50 text-brown-400 hover:text-brown-600 transition-colors"
             >
               <Pencil className="w-4 h-4" />
             </button>
             <button
-              onClick={() => onDelete(event.id)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete(event.id);
+              }}
               className="p-1.5 rounded-lg hover:bg-red-50 text-brown-400 hover:text-red-500 transition-colors"
             >
               <Trash2 className="w-4 h-4" />
